@@ -43,9 +43,22 @@ pub static RUNTIME: Pinned = Pinned {
     licence: "GPL 2.0 with the Classpath Exception",
 };
 
+/// JetBrains' Kotlin language server: Kotlin's own analysis, with a runtime of its own.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub static KOTLIN: Pinned = Pinned {
+    id: "kotlin",
+    name: "Kotlin Language Server (JetBrains)",
+    version: "271.4960.0",
+    url: "https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.tar.gz",
+    sha256: "97f7b150f2e5fa99ef6839f9aa6c1d2a66a9abcce04b1a6d5ba1379f9ee5ebaf",
+    size: 379_954_687,
+    folder: "kotlin-271.4960.0",
+    licence: "Apache License 2.0",
+};
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn pinned() -> Vec<&'static Pinned> {
-    vec![&JDTLS, &RUNTIME]
+    vec![&JDTLS, &RUNTIME, &KOTLIN]
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -79,24 +92,65 @@ pub fn server_java(env: &Env) -> Option<PathBuf> {
 }
 
 pub fn all() -> Vec<ServerSpec> {
-    vec![ServerSpec {
-        id: "jdtls",
-        name: "Java",
-        languages: &["java"],
-        launch: jdtls,
-        options: jdtls_options,
-        settings: |section| {
-            if section == "java" {
-                java_settings()
-            } else {
-                Value::Null
-            }
+    vec![
+        ServerSpec {
+            id: "kotlin",
+            name: "Kotlin",
+            languages: &["kotlin"],
+            launch: kotlin,
+            missing: "The Kotlin language server is downloaded once: Settings › Languages & Frameworks › JVM.",
+            wanted: |p| build::holds(p, &["kt", "kts"]),
+            ..ServerSpec::default()
         },
-        missing: "The Java language server is downloaded once: Settings › Languages & Frameworks › JVM.",
-        // Kotlin and Scala projects have servers of their own.
-        wanted: |p| build::holds(p, &["java"]),
-        ..ServerSpec::default()
-    }]
+        ServerSpec {
+            id: "jdtls",
+            name: "Java",
+            languages: &["java"],
+            launch: jdtls,
+            options: jdtls_options,
+            settings: |section| {
+                if section == "java" {
+                    java_settings()
+                } else {
+                    Value::Null
+                }
+            },
+            missing: "The Java language server is downloaded once: Settings › Languages & Frameworks › JVM.",
+            // Kotlin and Scala projects have servers of their own.
+            wanted: |p| build::holds(p, &["java"]),
+            ..ServerSpec::default()
+        },
+    ]
+}
+
+/// The program of a downloaded server, inside the one folder its archive holds.
+fn inside(env: &Env, id: &str, program: &str) -> Option<PathBuf> {
+    let p = pinned().into_iter().find(|p| p.id == id)?;
+    if !fetch::installed(env, p) {
+        return None;
+    }
+    std::fs::read_dir(fetch::folder(env, p))
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join(program))
+        .find(|j| j.is_file())
+}
+
+/// This program, asked to start the Kotlin server in the project's folder.
+fn kotlin(env: &Env) -> Option<Launch> {
+    let server = inside(env, "kotlin", "bin/intellij-server")?;
+    let me = std::env::current_exe().ok()?;
+    let cache = env.cache.join("kotlin");
+    Some(Launch::new(
+        me,
+        &[
+            HELPER,
+            "kotlin",
+            &server.to_string_lossy(),
+            &cache.to_string_lossy(),
+            "-",
+        ],
+    ))
 }
 
 /// This program, asked to start jdtls in the project's folder.
@@ -212,10 +266,13 @@ fn run_helper(args: &[String]) -> Result<i32, String> {
     };
     let project = std::env::current_dir().map_err(|e| e.to_string())?;
     let (home, cache) = (PathBuf::from(home), PathBuf::from(cache));
-    let args = match which.as_str() {
-        "jdtls" => jdtls_args(&home, &cache, &project)?,
+    let (program, args) = match which.as_str() {
+        "jdtls" => (java.clone(), jdtls_args(&home, &cache, &project)?),
+        // `home` is the server's own program; it brings its runtime.
+        "kotlin" => (home.to_string_lossy().into_owned(), kotlin_args(&cache, &project)),
         other => return Err(format!("No server is called {other}.")),
     };
+    let java = &program;
     let mut c = std::process::Command::new(java);
     c.args(&args);
     #[cfg(unix)]
@@ -230,6 +287,15 @@ fn run_helper(args: &[String]) -> Result<i32, String> {
         let s = c.status().map_err(|e| format!("{java} did not start: {e}"))?;
         Ok(s.code().unwrap_or(1))
     }
+}
+
+/// One system folder per project (the server locks it); no usage data sent.
+fn kotlin_args(cache: &Path, project: &Path) -> Vec<String> {
+    vec![
+        "--stdio".into(),
+        format!("--system-path={}", data_dir(cache, project).display()),
+        "--data-sharing=none".into(),
+    ]
 }
 
 fn jdtls_args(home: &Path, cache: &Path, project: &Path) -> Result<Vec<String>, String> {

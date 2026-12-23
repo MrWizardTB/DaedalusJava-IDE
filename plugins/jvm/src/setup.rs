@@ -89,6 +89,17 @@ fn tick(ide: &mut Ide) {
         return;
     }
     let mb: u64 = missing.iter().map(|s| s.size).sum::<u64>() / 1_000_000;
+    let mut languages: Vec<&str> = Vec::new();
+    for s in &missing {
+        let l = if s.id == "kotlin" { "Kotlin" } else { "Java" };
+        if !languages.contains(&l) {
+            languages.push(l);
+        }
+    }
+    let title = match languages.as_slice() {
+        [one] => format!("Download the {one} language server?"),
+        _ => format!("Download the {} language servers?", languages.join(" and ")),
+    };
     let get: Rc<dyn Fn(&mut Ide)> = Rc::new(move |ide: &mut Ide| {
         for s in &missing {
             start(ide, s);
@@ -96,7 +107,7 @@ fn tick(ide: &mut Ide) {
     });
     ide.note_with(
         Tone::Info,
-        "Download the Java language server?",
+        &title,
         &format!(
             "Completion, errors as you type, Go to Declaration and Find Usages. {mb} MB, once for \
              every Daedalus IDE. Licences: Settings › Languages & Frameworks › JVM."
