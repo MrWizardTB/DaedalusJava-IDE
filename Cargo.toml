@@ -14,7 +14,9 @@ daedalus-ai = { path = "../DaedalusPlatform/crates/daedalus-ai" }
 # Databases are the same in every edition: Daedalus Web's plugin, by path.
 daedalus-plugin-database = { path = "../DaedalusWeb/plugins/database" }
 daedalus-plugin-jvm = { path = "plugins/jvm" }
+roxmltree = "0.21"
 serde_json = "1"
+tree-sitter = "0.27"
 tree-sitter-bash = "0.25"
 tree-sitter-containerfile = "0.9"
 tree-sitter-groovy = "0.1"

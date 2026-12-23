@@ -8,7 +8,9 @@ description = "Java, Kotlin and Scala for the Daedalus Platform: languages, serv
 
 [dependencies]
 daedalus-ui.workspace = true
+roxmltree.workspace = true
 serde_json.workspace = true
+tree-sitter.workspace = true
 tree-sitter-bash.workspace = true
 tree-sitter-containerfile.workspace = true
 tree-sitter-groovy.workspace = true

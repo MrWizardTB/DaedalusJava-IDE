@@ -1,6 +1,13 @@
 //! Java, Kotlin and Scala: their languages, servers, builds, runs and tests.
 
+mod build;
+mod fetch;
+mod jdk;
 mod languages;
+mod runs;
+mod servers;
+mod setup;
+mod testing;
 
 use daedalus_ui::ext::{Extensions, Plugin};
 
@@ -8,8 +15,8 @@ pub struct Jvm;
 
 /// Work this program does for the plugin instead of opening a window: `None` when
 /// the arguments ask for none.
-pub fn helper(_args: &[String]) -> Option<i32> {
-    None
+pub fn helper(args: &[String]) -> Option<i32> {
+    servers::helper(args)
 }
 
 impl Plugin for Jvm {
@@ -30,6 +37,9 @@ impl Plugin for Jvm {
     }
     fn register(&self, x: &mut Extensions) {
         languages::register(&mut x.core);
+        x.core.servers.extend(servers::all());
+        x.core.run_types.extend(runs::all());
+        setup::register(x);
         x.core.generated_dirs.extend([
             "target",
             "build",
