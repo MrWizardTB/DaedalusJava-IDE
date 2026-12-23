@@ -5,10 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use daedalus_ui::platform::env::Env;
-use daedalus_ui::platform::ext::{Launch, RunConfig, RunType, TestMark, TestPick, TestReport};
+use daedalus_ui::platform::ext::{DebugLaunch, Launch, RunConfig, RunType, TestMark, TestPick, TestReport};
 use daedalus_ui::platform::project::Project;
 
 use crate::build::{self, Tool};
+use crate::debug::Jvm;
 use crate::{jdk, testing};
 
 pub fn all() -> Vec<Arc<dyn RunType>> {
@@ -251,6 +252,44 @@ impl RunType for App {
         l.env.extend(c.env.iter().cloned());
         Ok(l)
     }
+    fn debugs(&self) -> bool {
+        true
+    }
+    fn debug(&self, c: &RunConfig, p: &Project, env: &Env) -> Option<Result<DebugLaunch, String>> {
+        Some((|| {
+            let mut l = self.launch(c, p, env)?;
+            let (debugger, agent) = Jvm::listen(&p.root)?;
+            match build::tool(p) {
+                // exec:java runs the program in Maven's own JVM.
+                Some(Tool::Maven) => with_maven_opts(&mut l, &agent),
+                Some(_) => return Err(NOT_YET.into()),
+                None => l.args.insert(0, agent),
+            }
+            Ok(DebugLaunch {
+                launch: l,
+                debugger: Arc::new(debugger),
+            })
+        })())
+    }
+}
+
+/// Said for what cannot be debugged yet.
+const NOT_YET: &str =
+    "Debugging works with Maven projects and Java files run by themselves; Gradle and sbt come later.";
+
+/// The agent in MAVEN_OPTS, after what the person set there.
+fn with_maven_opts(l: &mut Launch, agent: &str) {
+    let own = l
+        .env
+        .iter()
+        .rev()
+        .find(|(k, _)| k == "MAVEN_OPTS")
+        .map(|(_, v)| v.clone())
+        .or_else(|| std::env::var("MAVEN_OPTS").ok())
+        .unwrap_or_default();
+    l.env.retain(|(k, _)| k != "MAVEN_OPTS");
+    l.env
+        .push(("MAVEN_OPTS".into(), format!("{own} {agent}").trim().to_string()));
 }
 
 // ---- tests -------------------------------------------------------------------------------
@@ -308,6 +347,24 @@ impl RunType for Tests {
     }
     fn tests(&self, _c: &RunConfig, _p: &Project) -> bool {
         true
+    }
+    fn debugs(&self) -> bool {
+        true
+    }
+    fn debug(&self, c: &RunConfig, p: &Project, env: &Env) -> Option<Result<DebugLaunch, String>> {
+        Some((|| {
+            if build::tool(p) != Some(Tool::Maven) {
+                return Err(NOT_YET.into());
+            }
+            let mut l = self.launch(c, p, env)?;
+            let (debugger, agent) = Jvm::listen(&p.root)?;
+            // Surefire starts the tests' JVM with this instead of its own debug option.
+            l.args.push(format!("-Dmaven.surefire.debug={agent}"));
+            Ok(DebugLaunch {
+                launch: l,
+                debugger: Arc::new(debugger),
+            })
+        })())
     }
     fn report(&self, _c: &RunConfig, p: &Project, _env: &Env) -> Option<Result<TestReport, String>> {
         testing::read(&p.root, build::tool(p)?)

@@ -137,6 +137,14 @@ pub fn parse(xml: &str) -> Result<Vec<Case>, String> {
 }
 
 /// The source file of a class, in the project's test folders (or anywhere in `src`).
+/// A source file by its package folder (`org/example`) and name, as a class file
+/// records them.
+pub fn source_in(root: &Path, package: &str, file: &str) -> Option<PathBuf> {
+    let mut folders = Vec::new();
+    collect_source_roots(root, 0, &mut folders);
+    folders.iter().map(|f| f.join(package).join(file)).find(|p| p.is_file())
+}
+
 pub fn source_of(root: &Path, class: &str) -> Option<PathBuf> {
     let outer = class.split('$').next()?;
     let relative = outer.replace('.', "/");

@@ -1,8 +1,10 @@
 //! Java, Kotlin and Scala: their languages, servers, builds, runs and tests.
 
 mod build;
+pub mod debug;
 mod fetch;
 mod jdk;
+pub mod jdwp;
 mod languages;
 mod runs;
 mod servers;
