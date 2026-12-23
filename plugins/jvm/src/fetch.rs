@@ -22,6 +22,33 @@ pub struct Pinned {
     /// The folder it is unpacked into, under `servers`.
     pub folder: &'static str,
     pub licence: &'static str,
+    pub kind: Kind,
+    /// A step after unpacking, in the folder before it is whole: fetching what the
+    /// download itself resolves (`staging`, `final`).
+    pub then: Option<Then>,
+}
+
+/// What the download is.
+#[derive(Debug, Clone, Copy)]
+pub enum Kind {
+    /// A .tar.gz, unpacked as it is.
+    TarGz,
+    /// One gzipped program, put in the folder under this name.
+    Program(&'static str),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Then {
+    /// What it downloads, about, for the offer.
+    pub size: u64,
+    pub run: fn(&Path, &Path) -> Result<(), String>,
+}
+
+impl Pinned {
+    /// All it downloads, about.
+    pub fn total(&self) -> u64 {
+        self.size + self.then.map_or(0, |t| t.size)
+    }
 }
 
 /// Written last, so a folder without it is not a whole server.
@@ -119,7 +146,7 @@ impl Fetch {
                 p.name
             ));
         }
-        unpack(env, &part, &folder(env, p))?;
+        unpack(env, p, &part, &folder(env, p))?;
         std::fs::remove_file(&part).ok();
         self.done.store(p.size, Ordering::Relaxed);
         Ok(())
@@ -176,15 +203,57 @@ impl Fetch {
     }
 }
 
-/// Unpacks a .tar.gz with the system's tar into a folder beside `to`, which becomes
-/// `to` only once it is whole: a server is never half there.
-fn unpack(env: &Env, archive: &Path, to: &Path) -> Result<(), String> {
-    let tar = env.find("tar").ok_or("tar is not installed; it unpacks the server.")?;
+/// Unpacks the download into a folder beside `to`, which becomes `to` only once it is
+/// whole: a server is never half there.
+fn unpack(env: &Env, p: &Pinned, archive: &Path, to: &Path) -> Result<(), String> {
     let staging = to.with_extension("unpacking");
     if staging.exists() {
         std::fs::remove_dir_all(&staging).map_err(|e| e.to_string())?;
     }
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let done = match p.kind {
+        Kind::TarGz => untar(env, archive, &staging),
+        Kind::Program(name) => ungzip(env, archive, &staging.join(name)),
+    }
+    .and_then(|()| p.then.map_or(Ok(()), |t| (t.run)(&staging, to)));
+    if let Err(e) = done {
+        std::fs::remove_dir_all(&staging).ok();
+        return Err(e);
+    }
+    std::fs::write(staging.join(WHOLE), "").map_err(|e| e.to_string())?;
+    if to.exists() {
+        std::fs::remove_dir_all(to).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&staging, to).map_err(|e| e.to_string())
+}
+
+/// One gzipped program, by the system's gzip, made runnable.
+fn ungzip(env: &Env, archive: &Path, to: &Path) -> Result<(), String> {
+    let gzip = env
+        .find("gzip")
+        .ok_or("gzip is not installed; it unpacks the server.")?;
+    let out = std::fs::File::create(to).map_err(|e| e.to_string())?;
+    let status = std::process::Command::new(gzip)
+        .arg("-dc")
+        .arg(archive)
+        .stdout(out)
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("{} could not be unpacked.", archive.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// A .tar.gz, by the system's tar.
+fn untar(env: &Env, archive: &Path, staging: &Path) -> Result<(), String> {
+    let tar = env.find("tar").ok_or("tar is not installed; it unpacks the server.")?;
     let args: Vec<std::ffi::OsString> = vec![
         "-xzf".into(),
         archive.as_os_str().to_owned(),
@@ -195,14 +264,9 @@ fn unpack(env: &Env, archive: &Path, to: &Path) -> Result<(), String> {
     ];
     let status = process::quiet(&tar, &args)?.wait().map_err(|e| e.to_string())?;
     if !status.success() {
-        std::fs::remove_dir_all(&staging).ok();
         return Err(format!("{} could not be unpacked.", archive.display()));
     }
-    std::fs::write(staging.join(WHOLE), "").map_err(|e| e.to_string())?;
-    if to.exists() {
-        std::fs::remove_dir_all(to).map_err(|e| e.to_string())?;
-    }
-    std::fs::rename(&staging, to).map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// The SHA-256 of a file, by the system's sha256sum.

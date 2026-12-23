@@ -88,10 +88,14 @@ fn tick(ide: &mut Ide) {
     if missing.is_empty() {
         return;
     }
-    let mb: u64 = missing.iter().map(|s| s.size).sum::<u64>() / 1_000_000;
+    let mb: u64 = missing.iter().map(|s| s.total()).sum::<u64>() / 1_000_000;
     let mut languages: Vec<&str> = Vec::new();
     for s in &missing {
-        let l = if s.id == "kotlin" { "Kotlin" } else { "Java" };
+        let l = match s.id {
+            "kotlin" => "Kotlin",
+            "metals" => "Scala",
+            _ => "Java",
+        };
         if !languages.contains(&l) {
             languages.push(l);
         }
@@ -160,7 +164,7 @@ fn page(ui: &mut Ui, ide: &mut Ide) {
     let fetches = ide.part::<State>().fetches.clone();
     for s in servers::pinned() {
         let here = fetch::installed(&env, s);
-        let mb = s.size / 1_000_000;
+        let mb = s.total() / 1_000_000;
         widgets::popup_frame().fill(p.panel).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width().min(560.0));
             ui.label(RichText::new(s.name).font(theme::semibold(13.0)).color(p.text));

@@ -8,7 +8,7 @@ use daedalus_ui::platform::ext::{Launch, ServerSpec};
 use daedalus_ui::platform::project::Project;
 use serde_json::{Value, json};
 
-use crate::fetch::{self, Pinned};
+use crate::fetch::{self, Kind, Pinned, Then};
 use crate::{build, jdk};
 
 /// The argument that makes this program start a server instead of a window.
@@ -24,6 +24,8 @@ pub static JDTLS: Pinned = Pinned {
     size: 50_600_952,
     folder: "jdtls-1.64.0",
     licence: "Eclipse Public License 2.0",
+    kind: Kind::TarGz,
+    then: None,
 };
 
 /// The Java it needs at the least (since jdtls 1.63).
@@ -41,6 +43,8 @@ pub static RUNTIME: Pinned = Pinned {
     size: 61_751_939,
     folder: "runtime-25.0.5.1",
     licence: "GPL 2.0 with the Classpath Exception",
+    kind: Kind::TarGz,
+    then: None,
 };
 
 /// JetBrains' Kotlin language server: Kotlin's own analysis, with a runtime of its own.
@@ -54,11 +58,54 @@ pub static KOTLIN: Pinned = Pinned {
     size: 379_954_687,
     folder: "kotlin-271.4960.0",
     licence: "Apache License 2.0",
+    kind: Kind::TarGz,
+    then: None,
 };
+
+/// Metals, the Scala language server: Coursier, pinned, fetches it from Maven Central
+/// (each file checked by Coursier) into the folder, and its class path is kept.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub static METALS: Pinned = Pinned {
+    id: "metals",
+    name: "Metals, the Scala language server",
+    version: "1.6.9 (by Coursier 2.1.27)",
+    url: "https://github.com/coursier/coursier/releases/download/v2.1.27/cs-x86_64-pc-linux.gz",
+    sha256: "9bf62b300a043260f39bc738ddb90dd02a1d2cc998931251614e1749d3231e07",
+    size: 30_036_399,
+    folder: "metals-1.6.9",
+    licence: "Apache License 2.0",
+    kind: Kind::Program("cs"),
+    then: Some(Then {
+        size: 134_000_000,
+        run: fetch_metals,
+    }),
+};
+
+const METALS_ARTIFACT: &str = "org.scalameta:metals_2.13:1.6.9";
+const METALS_CLASSPATH: &str = "metals.classpath";
+
+/// Coursier resolves Metals into the folder; the class path names where it will be.
+fn fetch_metals(staging: &Path, at: &Path) -> Result<(), String> {
+    let out = std::process::Command::new(staging.join("cs"))
+        .args(["fetch", "--classpath", METALS_ARTIFACT])
+        .env("COURSIER_CACHE", staging.join("cache"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("Coursier did not start: {e}"))?;
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr);
+        let last = why.lines().last().unwrap_or_default();
+        return Err(format!("Metals could not be fetched. {last}"));
+    }
+    let cp = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace(&*staging.to_string_lossy(), &at.to_string_lossy());
+    std::fs::write(staging.join(METALS_CLASSPATH), cp).map_err(|e| e.to_string())
+}
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn pinned() -> Vec<&'static Pinned> {
-    vec![&JDTLS, &RUNTIME, &KOTLIN]
+    vec![&JDTLS, &RUNTIME, &KOTLIN, &METALS]
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -93,6 +140,17 @@ pub fn server_java(env: &Env) -> Option<PathBuf> {
 
 pub fn all() -> Vec<ServerSpec> {
     vec![
+        ServerSpec {
+            id: "metals",
+            name: "Scala",
+            languages: &["scala"],
+            launch: metals,
+            options: |_, _| json!({"isHttpEnabled": false, "statusBarProvider": "off"}),
+            missing: "Metals is downloaded once: Settings › Languages & Frameworks › JVM.",
+            wanted: |p| build::holds(p, &["scala", "sc", "sbt"]),
+            answer: metals_asks,
+            ..ServerSpec::default()
+        },
         ServerSpec {
             id: "kotlin",
             name: "Kotlin",
@@ -134,6 +192,48 @@ fn inside(env: &Env, id: &str, program: &str) -> Option<PathBuf> {
         .flatten()
         .map(|e| e.path().join(program))
         .find(|j| j.is_file())
+}
+
+/// Metals on the user's Java (17 or newer) or the downloaded runtime.
+fn metals(env: &Env) -> Option<Launch> {
+    let cp = inside_file(env, "metals", METALS_CLASSPATH)?;
+    let cp = std::fs::read_to_string(cp).ok()?;
+    let java = jdk::at_least(env, 17).map(|j| j.java()).or_else(|| runtime_java(env))?;
+    Some(Launch::new(
+        java,
+        &[
+            "-Xss4m",
+            "-Xms100m",
+            "-Xmx1G",
+            "-cp",
+            cp.trim(),
+            "scala.meta.metals.Main",
+        ],
+    ))
+}
+
+/// Metals asks before importing a build: yes, that is what the IDE is for. Its other
+/// questions (a web page for its doctor, and the like) are passed by.
+fn metals_asks(method: &str, params: &Value) -> Option<Value> {
+    if method != "window/showMessageRequest" {
+        return None;
+    }
+    let message = params["message"].as_str().unwrap_or_default();
+    let actions = params["actions"].as_array()?;
+    if message.contains("import the build") || message.contains("import build") {
+        return actions
+            .iter()
+            .find(|a| a["title"].as_str().is_some_and(|t| t.starts_with("Import")))
+            .cloned();
+    }
+    Some(Value::Null)
+}
+
+/// A file a download keeps at its top.
+fn inside_file(env: &Env, id: &str, name: &str) -> Option<PathBuf> {
+    let p = pinned().into_iter().find(|p| p.id == id)?;
+    let f = fetch::folder(env, p).join(name);
+    (fetch::installed(env, p) && f.is_file()).then_some(f)
 }
 
 /// This program, asked to start the Kotlin server in the project's folder.
@@ -363,7 +463,10 @@ pub fn wanted_missing(p: &Project, env: &Env) -> Vec<&'static Pinned> {
     let mut out: Vec<&'static Pinned> = Vec::new();
     for s in pinned() {
         let needed = match s.id {
-            "runtime" => wants("jdtls") && jdk::at_least(env, JDTLS_JAVA).is_none(),
+            "runtime" => {
+                (wants("jdtls") && jdk::at_least(env, JDTLS_JAVA).is_none())
+                    || (wants("metals") && jdk::at_least(env, 17).is_none())
+            }
             id => wants(id),
         };
         if needed && !fetch::installed(env, s) {

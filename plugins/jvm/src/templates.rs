@@ -152,7 +152,7 @@ fn common(info: &ProjectInfo) -> Vec<(String, String)> {
         ("README.md".into(), readme),
         (
             ".gitignore".into(),
-            "target/\n.idea/\n*.iml\n.classpath\n.project\n.settings/\n.DS_Store\n".into(),
+            "target/\n.idea/\n*.iml\n.classpath\n.project\n.settings/\n.metals/\n.bloop/\n.bsp/\n.DS_Store\n".into(),
         ),
     ]
 }
