@@ -1,0 +1,16 @@
+[package]
+name = "daedalus-java"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+description = "Daedalus Java: an IDE for Java, Kotlin and Scala"
+
+[dependencies]
+daedalus-ai.workspace = true
+daedalus-plugin-database.workspace = true
+daedalus-plugin-jvm.workspace = true
+daedalus-ui.workspace = true
+
+[lints]
+workspace = true

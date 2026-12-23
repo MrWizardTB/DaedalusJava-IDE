@@ -1,0 +1,26 @@
+[package]
+name = "daedalus-plugin-jvm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+description = "Java, Kotlin and Scala for the Daedalus Platform: languages, servers, builds, runs and tests"
+
+[dependencies]
+daedalus-ui.workspace = true
+serde_json.workspace = true
+tree-sitter-bash.workspace = true
+tree-sitter-containerfile.workspace = true
+tree-sitter-groovy.workspace = true
+tree-sitter-java.workspace = true
+tree-sitter-json.workspace = true
+tree-sitter-kotlin-ng.workspace = true
+tree-sitter-md.workspace = true
+tree-sitter-properties.workspace = true
+tree-sitter-scala.workspace = true
+tree-sitter-toml-ng.workspace = true
+tree-sitter-xml.workspace = true
+tree-sitter-yaml.workspace = true
+
+[lints]
+workspace = true
