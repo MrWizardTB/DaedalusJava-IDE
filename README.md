@@ -1,0 +1,58 @@
+# Daedalus Java 1.0.0
+
+An IDE for Java, Kotlin and Scala, on the [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform).
+Free and open source, under the [MIT licence](LICENSE).
+
+- **Code help** from each language's own server: Eclipse JDT LS for Java, JetBrains' Kotlin
+  language server, and Metals for Scala. Completion, errors as you type, quick fixes, go to
+  declaration, usages, inlay hints. None comes in the package: the IDE offers each the first
+  time a project needs it, downloads it once for every Daedalus IDE, and checks it against
+  its SHA-256 (see [packaging/servers.txt](packaging/servers.txt) for what and under which licence).
+- **Builds**: Maven, Gradle and sbt, with their wrappers when the project has them, on the
+  JDK you choose in Settings › Languages & Frameworks › JVM (found in JAVA_HOME, the PATH,
+  /usr/lib/jvm, SDKMAN and ~/.jdks).
+- **Running**: each `main` of the project (Java, Kotlin `MainKt`, Scala `@main` and objects),
+  from the run widget or the margin; any Maven goal or Gradle task; a Java file by itself.
+- **Tests**: JUnit through Surefire, Gradle or sbt; run a class, a nested class or one test
+  from the margin, see them pass or fail in the Tests window, go to the failure.
+- **Debugger** of its own (JDWP, nothing to download): breakpoints with conditions,
+  stepping, the stack, variables, fields and array items, simple expressions. For Maven
+  programs and tests and Java files run by themselves; Gradle and sbt come later.
+- **New projects**: Java, Kotlin and Scala on Maven, each with a test.
+- XML, properties, Groovy and Gradle files, YAML, TOML, JSON, Markdown and shell are
+  coloured too; `pom.xml` and Gradle files have their icons.
+- **Git**, local history, terminal, search everywhere (Shift Shift), Database, Daedalus AI,
+  dark and light. The shortcuts are IntelliJ IDEA's.
+
+Nothing of a project runs before you say that you trust it. The IDE has no telemetry. It
+reaches the network only for what you ask: your builds, Git, and the language servers you
+choose to download (the Kotlin server is started with `--data-sharing=none`).
+
+## Needs
+
+- A JDK (17 or newer; 21 recommended), and Maven, Gradle or sbt for projects that use them.
+- `curl` or `wget`, `tar`, `gzip` and `sha256sum` for the server downloads.
+- Disk for the servers you choose: Java about 175 MB (with a Java 25 runtime when you have
+  none), Kotlin 380 MB, Scala about 165 MB.
+
+## Build
+
+    scripts/bundle                              # llama.cpp for Daedalus AI, once
+    DAEDALUS_BUNDLED=$PWD/../.build/lib scripts/cargo-safe run -- FOLDER
+    scripts/cargo-safe build --release && packaging/linux
+
+The [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform) has to be cloned
+beside it, as `../DaedalusPlatform`, and Daedalus Web as `../DaedalusWeb` (for the Database
+plugin). Build from inside this folder: `.cargo/config.toml` puts the build in `../.build`,
+which the editions share.
+
+Tests: `scripts/cargo-safe test -p daedalus-plugin-jvm`. The debugger's test runs a real JVM;
+with `DAEDALUS_DEBUG_PROJECTS` naming a folder of the three templates, built once, it also
+debugs them through Maven.
+
+| Folder | |
+|---|---|
+| `app` | `main.rs`: the name, the logo and the list of plugins |
+| `plugins/jvm` | Languages, JDKs, the servers and their downloads, builds, runs, tests, the debugger, new projects |
+| `packaging` | The Linux packages, llama.cpp's exact version, the downloaded servers' notice |
+| `brand` | Logo and tiles (from the Daedalus Studio brand) |

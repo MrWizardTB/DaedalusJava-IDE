@@ -1,0 +1,28 @@
+Language servers Daedalus Java downloads
+========================================
+
+None of these comes in the package. Each is downloaded the first time a project needs
+it, only when you say so, from where its makers publish it, checked against the SHA-256
+written in the IDE, and kept in <data>/Daedalus/servers for every Daedalus IDE on the
+computer. Settings › Languages & Frameworks › JVM shows each, and removes it.
+
+- Eclipse JDT Language Server 1.64.0 (Java)
+  https://download.eclipse.org/jdtls/milestones/1.64.0/
+  Eclipse Public License 2.0
+
+- Eclipse Temurin 25.0.5.1+2 JRE, only when no Java 25 is installed (jdtls needs it)
+  https://adoptium.net
+  GNU General Public License 2.0 with the Classpath Exception
+
+- Kotlin Language Server 271.4960.0 by JetBrains (Kotlin)
+  https://github.com/Kotlin/kotlin-lsp
+  The archive states no licence of its own; its repository is under the Apache License
+  2.0. It brings its own Java runtime, and lists its third-party works in its `license`
+  folder. Daedalus starts it with --data-sharing=none.
+
+- Coursier 2.1.27, and Metals 1.6.9 with what it needs, fetched by Coursier from Maven
+  Central (Scala)
+  https://get-coursier.io  https://scalameta.org/metals
+  Apache License 2.0
+  Metals starts Bloop, a build server that keeps running after the IDE closes, as it
+  does with every editor.
