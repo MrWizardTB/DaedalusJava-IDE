@@ -57,7 +57,7 @@ pub static KOTLIN: Pinned = Pinned {
     sha256: "97f7b150f2e5fa99ef6839f9aa6c1d2a66a9abcce04b1a6d5ba1379f9ee5ebaf",
     size: 379_954_687,
     folder: "kotlin-271.4960.0",
-    licence: "Apache License 2.0",
+    licence: "None in the archive; its repository (Kotlin/kotlin-lsp) is Apache 2.0, and it brings its own Java runtime",
     kind: Kind::TarGz,
     then: None,
 };
@@ -157,7 +157,8 @@ pub fn all() -> Vec<ServerSpec> {
             languages: &["kotlin"],
             launch: kotlin,
             missing: "The Kotlin language server is downloaded once: Settings › Languages & Frameworks › JVM.",
-            wanted: |p| build::holds(p, &["kt", "kts"]),
+            // Not `kts`: a Java build in build.gradle.kts is no Kotlin project.
+            wanted: |p| build::holds(p, &["kt"]),
             ..ServerSpec::default()
         },
         ServerSpec {
@@ -218,15 +219,12 @@ fn metals_asks(method: &str, params: &Value) -> Option<Value> {
     if method != "window/showMessageRequest" {
         return None;
     }
-    let message = params["message"].as_str().unwrap_or_default();
+    // "Import build" for a new build, "Import changes" when it changed.
     let actions = params["actions"].as_array()?;
-    if message.contains("import the build") || message.contains("import build") {
-        return actions
-            .iter()
-            .find(|a| a["title"].as_str().is_some_and(|t| t.starts_with("Import")))
-            .cloned();
-    }
-    Some(Value::Null)
+    let import = actions
+        .iter()
+        .find(|a| a["title"].as_str().is_some_and(|t| t.starts_with("Import")));
+    Some(import.cloned().unwrap_or(Value::Null))
 }
 
 /// A file a download keeps at its top.
@@ -479,6 +477,23 @@ pub fn wanted_missing(p: &Project, env: &Env) -> Vec<&'static Pinned> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metals_imports_whatever_it_asks() {
+        let ask = |m: &str, titles: &[&str]| {
+            let actions: Vec<Value> = titles.iter().map(|t| json!({"title": t})).collect();
+            metals_asks("window/showMessageRequest", &json!({"message": m, "actions": actions}))
+        };
+        let new = ask(
+            "New Maven workspace detected, would you like to import the build?",
+            &["Import build", "Not now"],
+        );
+        assert_eq!(new, Some(json!({"title": "Import build"})));
+        let changed = ask("sbt build needs to be re-imported", &["Import changes", "Dismiss"]);
+        assert_eq!(changed, Some(json!({"title": "Import changes"})));
+        assert_eq!(ask("Http server is required", &["Start", "Not now"]), Some(Value::Null));
+        assert_eq!(metals_asks("workspace/other", &json!({})), None);
+    }
 
     #[test]
     fn each_project_has_its_own_data() {
