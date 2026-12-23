@@ -7,6 +7,7 @@ mod languages;
 mod runs;
 mod servers;
 mod setup;
+mod templates;
 mod testing;
 
 use daedalus_ui::ext::{Extensions, Plugin};
@@ -39,6 +40,7 @@ impl Plugin for Jvm {
         languages::register(&mut x.core);
         x.core.servers.extend(servers::all());
         x.core.run_types.extend(runs::all());
+        x.core.templates.extend(templates::all());
         setup::register(x);
         x.core.generated_dirs.extend([
             "target",

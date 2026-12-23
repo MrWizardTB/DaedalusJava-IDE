@@ -93,7 +93,8 @@ pub fn all() -> Vec<ServerSpec> {
             }
         },
         missing: "The Java language server is downloaded once: Settings › Languages & Frameworks › JVM.",
-        wanted: |p| build::tool(p).is_some() || build::holds(p, &["java"]),
+        // Kotlin and Scala projects have servers of their own.
+        wanted: |p| build::holds(p, &["java"]),
         ..ServerSpec::default()
     }]
 }
