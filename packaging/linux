@@ -1,27 +1,47 @@
 #!/usr/bin/env bash
 # Makes dist/daedalus-java-VERSION-linux-x64.tar.gz and .deb from the release
-# build. scripts/bundle brings llama.cpp's server. The language servers are
-# downloaded by the IDE when a project needs them (packaging/servers.txt).
+# build. scripts/bundle brings Node.js, the web's language servers and the database
+# drivers (Daedalus Java's); NODE_LICENSE names the licence file of that Node.js if it
+# is not beside it. The JVM's language servers are downloaded by the IDE when a
+# project needs them (packaging/servers.txt).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 lib=../.build/lib
 scripts/bundle
+node=$(readlink -f "$lib/node/node")
 program=../.build/release/daedalus-java
 [ -x "$program" ] || { echo "First: scripts/cargo-safe build --release" >&2; exit 1; }
 
 app=dist/daedalus-java
-rm -rf dist; mkdir -p "$app/bin" "$app/lib" "$app/share" "$app/licenses"
+rm -rf dist; mkdir -p "$app/bin" "$app/lib/node" "$app/lib/node_modules" "$app/share" "$app/licenses"
 cp "$program" "$app/bin/"
+cp "$node" "$app/lib/node/node"
+cp ../DaedalusWeb/packaging/node/npm ../DaedalusWeb/packaging/node/npx "$app/lib/node/"
+for f in "${NODE_LICENSE:-}" "$(dirname "$node")/../LICENSE" "$HOME/.n/n/versions/node/$("$node" --version | tr -d v)/LICENSE"; do
+  [ -f "$f" ] && cp "$f" "$app/licenses/nodejs.txt" && break
+done
+[ -f "$app/licenses/nodejs.txt" ] || { echo "Set NODE_LICENSE to the licence file of Node.js" >&2; exit 1; }
+# Without what only helps to debug them, and what runs on other computers.
+tar -C "$lib/node_modules" --exclude='*.map' --exclude='.bin' --exclude='.package-lock.json' --exclude='.github' \
+  --exclude='*-win32-*.node' --exclude='*-darwin-*.node' --exclude='*-linux-arm64.node' -c . | tar -C "$app/lib/node_modules" -x
+cp -r ../DaedalusWeb/tools "$app/lib/tools"
+mkdir -p "$app/lib/xml" && cp "$lib/xml/lemminx" "$app/lib/xml/lemminx"
 cp -rP "$lib/llama" "$app/lib/llama" && mv "$app/lib/llama/LICENSE" "$app/licenses/llama.cpp-MIT.txt"
+cp ../DaedalusWeb/packaging/xml/LICENSE "$app/licenses/lemminx-EPL-2.0.txt"
+cp ../DaedalusWeb/packaging/xml/README.txt "$app/licenses/lemminx.txt"
 cp LICENSE "$app/licenses/daedalus-java.txt"
 cp packaging/servers.txt "$app/licenses/downloaded-servers.txt"
-packaging/licenses "$app/licenses/others.txt"
+packaging/licenses "$app/lib/node_modules" "$app/licenses/others.txt"
 cp ../DaedalusPlatform/assets/fonts/*.txt "$app/licenses/"
 cp ../DaedalusPlatform/crates/daedalus-ai/NOTICE.txt "$app/licenses/daedalus-ai.txt"
+v() { sed -n 's/^ *"version": "\(.*\)".*/\1/p' "$app/lib/node_modules/$1/package.json" | head -1; }
 cat >"$app/lib/bundled.toml" <<T
 # What comes with the IDE. It looks for this file to find the folder.
-llama = "$(. packaging/llama/llama && echo "$version")"
+node = "$("$app/lib/node/node" --version | tr -d v)"
+$(sed -n 's/^    "\(.*\)": "\([0-9].*\)",\{0,1\}$/\1/p' ../DaedalusWeb/packaging/servers/package.json | while read -r m; do echo "\"$m\" = \"$(v "$m")\""; done)
+lemminx = "$(. ../DaedalusWeb/packaging/xml/lemminx && echo "$version")"
+llama = "$(. ../DaedalusWeb/packaging/llama/llama && echo "$version")"
 T
 cp brand/java.svg "$app/share/daedalus-java.svg"
 cat >"$app/share/daedalus-java.desktop" <<T
@@ -29,11 +49,12 @@ cat >"$app/share/daedalus-java.desktop" <<T
 Type=Application
 Name=Daedalus Java
 GenericName=Java IDE
+Comment=For Java, Kotlin and Scala, and the web
 Exec=daedalus-java %f
 Icon=daedalus-java
 Terminal=false
-Categories=Development;IDE;
-MimeType=inode/directory;text/x-java;text/x-kotlin;text/x-scala;
+Categories=Development;IDE;Java;WebDevelopment;
+MimeType=inode/directory;text/x-java;text/x-kotlin;text/x-scala;text/html;text/css;text/javascript;
 StartupWMClass=daedalus-java
 T
 cat >"$app/install.sh" <<'T'
@@ -77,7 +98,9 @@ Depends: libc6 (>= $glibc), libgcc-s1, libstdc++6, libgomp1, libssl3 | libssl3t6
 Recommends: git, curl, default-jdk-headless | openjdk-21-jdk-headless, maven
 Section: devel
 Priority: optional
-Description: Daedalus Java, an IDE for Java, Kotlin and Scala
+Description: Daedalus Java, an IDE for Java, Kotlin and Scala, and the web
+ Maven, Gradle and sbt, runs, tests and the debugger; HTML, CSS, JavaScript,
+ TypeScript and npm. The JVM's language servers are downloaded on request.
 T
 chmod -R u+rwX,go+rX,go-w dist
 tar -C dist -c daedalus-java | gzip -6 >"dist/$name.tar.gz" &
