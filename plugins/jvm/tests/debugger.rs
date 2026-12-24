@@ -242,17 +242,13 @@ fn line_of(file: &Path, text: &str) -> usize {
         .unwrap_or_else(|| panic!("{text} not in {}", file.display()))
 }
 
-fn maven(root: &Path, agent: &str, args: &[&str], surefire: bool) -> Command {
+fn maven(root: &Path, args: &[&str]) -> Command {
     let mut c = Command::new("mvn");
     c.args(["-q", "-B"]).args(args).current_dir(root);
     let repo = std::env::var("HOME")
         .map(|h| format!("-Dmaven.repo.local={h}/.m2/repository"))
         .unwrap_or_default();
-    if surefire {
-        c.arg(format!("-Dmaven.surefire.debug={agent}")).env("MAVEN_OPTS", repo);
-    } else {
-        c.env("MAVEN_OPTS", format!("{repo} {agent}"));
-    }
+    c.env("MAVEN_OPTS", repo);
     c
 }
 
@@ -290,13 +286,17 @@ fn it_debugs_the_templates_through_maven() {
         let root = folder.join(project);
         let file = root.join(source);
         let line = line_of(&file, "Hello, ");
-        let main = format!("-Dexec.mainClass={class}");
+        // As the Application configuration starts it: a JVM of its own, by exec:exec.
         let run = start(&root, vec![at(&file, line, "")], |agent| {
+            let args = format!("-Dexec.args={agent} -classpath %classpath {class}");
             maven(
                 &root,
-                agent,
-                &["compile", "org.codehaus.mojo:exec-maven-plugin:3.6.3:java", &main],
-                false,
+                &[
+                    "compile",
+                    "org.codehaus.mojo:exec-maven-plugin:3.6.3:exec",
+                    "-Dexec.executable=java",
+                    &args,
+                ],
             )
         });
         let (reason, frames) = run.paused(600);
@@ -317,7 +317,8 @@ fn it_debugs_the_templates_through_maven() {
     let test = root.join("src/test/java/org/example/MainTest.java");
     let line = line_of(&test, "assertEquals(\"");
     let run = start(&root, vec![at(&test, line, "")], |agent| {
-        maven(&root, agent, &["test"], true)
+        let debug = format!("-Dmaven.surefire.debug={agent}");
+        maven(&root, &["test", &debug])
     });
     let (_, frames) = run.paused(600);
     assert_eq!(frames[0].name, "MainTest.greetsByName");

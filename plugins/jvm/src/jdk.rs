@@ -143,7 +143,18 @@ pub fn all(env: &Env) -> Vec<Jdk> {
         }
     }
     out.sort_by(|a, b| b.major.cmp(&a.major).then_with(|| b.version.cmp(&a.version)));
+    if let Ok(mut f) = FOUND.write() {
+        *f = out.iter().map(|j| j.home.to_string_lossy().into_owned()).collect();
+    }
     out
+}
+
+/// The homes the last look found, for places with no `Env` at hand (a run
+/// configuration's choices).
+static FOUND: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+pub fn found() -> Vec<String> {
+    FOUND.read().map(|f| f.clone()).unwrap_or_default()
 }
 
 /// The JDK the user chose, or the newest with a compiler, or the newest.

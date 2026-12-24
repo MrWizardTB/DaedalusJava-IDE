@@ -4,12 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
-description = "Daedalus Java: an IDE for Java, Kotlin and Scala"
+description = "Daedalus Java: an IDE for Java, Kotlin and Scala, and the web"
 
 [dependencies]
 daedalus-ai.workspace = true
 daedalus-plugin-database.workspace = true
 daedalus-plugin-jvm.workspace = true
+daedalus-plugin-web.workspace = true
 daedalus-ui.workspace = true
 
 [lints]

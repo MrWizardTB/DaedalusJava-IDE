@@ -5,7 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use daedalus_ui::platform::env::Env;
-use daedalus_ui::platform::ext::{DebugLaunch, Launch, RunConfig, RunType, TestMark, TestPick, TestReport};
+use daedalus_ui::platform::ext::{
+    DebugLaunch, FieldKind, Launch, RunConfig, RunField, RunType, TestMark, TestPick, TestReport,
+};
 use daedalus_ui::platform::project::Project;
 
 use crate::build::{self, Tool};
@@ -201,76 +203,163 @@ impl RunType for App {
     fn for_file(&self, p: &Project, file: &Path) -> Option<RunConfig> {
         Self::found(p, file)
     }
+    fn fields(&self, _p: &Project) -> Vec<RunField> {
+        jvm_fields()
+    }
     fn launch(&self, c: &RunConfig, p: &Project, env: &Env) -> Result<Launch, String> {
-        let args = words(&c.args);
-        let joined = args.join(" ");
-        let mut l = match build::tool(p) {
-            Some(Tool::Maven) => {
-                let mut a = vec![
-                    "-q".to_string(),
-                    "-B".into(),
-                    "compile".into(),
-                    "org.codehaus.mojo:exec-maven-plugin:3.6.3:java".into(),
-                    format!("-Dexec.mainClass={}", c.target),
-                ];
-                if !args.is_empty() {
-                    a.push(format!("-Dexec.args={joined}"));
-                }
-                let mut l = build::launch(p, env, Tool::Maven, &[])?;
-                l.args = a;
-                l
-            }
-            Some(Tool::Gradle) => {
-                let mut l = build::launch(p, env, Tool::Gradle, &["-q", "--console=plain", "run"])?;
-                if !args.is_empty() {
-                    l.args.push(format!("--args={joined}"));
-                }
-                l
-            }
-            Some(Tool::Sbt) => {
-                let mut l = build::launch(p, env, Tool::Sbt, &[])?;
-                l.args
-                    .push(format!("runMain {} {joined}", c.target).trim_end().to_string());
-                l
-            }
-            None => {
-                if !c.target.ends_with(".java") {
-                    return Err(
-                        "Without Maven, Gradle or sbt, only a Java file runs by itself. Add a build to run Kotlin or Scala."
-                            .into(),
-                    );
-                }
-                let j = jdk::chosen(env).ok_or("No JDK was found: install one, or set JAVA_HOME.")?;
-                let mut l = Launch::new(j.java(), &[&c.target]);
-                l.args.extend(args);
-                l
-            }
-        };
-        if !c.dir.is_empty() {
-            l.dir = p.root.join(&c.dir);
-        }
-        l.env.extend(c.env.iter().cloned());
-        Ok(l)
+        app(c, p, env, None)
     }
     fn debugs(&self) -> bool {
         true
     }
     fn debug(&self, c: &RunConfig, p: &Project, env: &Env) -> Option<Result<DebugLaunch, String>> {
         Some((|| {
-            let mut l = self.launch(c, p, env)?;
-            let (debugger, agent) = Jvm::listen(&p.root)?;
-            match build::tool(p) {
-                // exec:java runs the program in Maven's own JVM.
-                Some(Tool::Maven) => with_maven_opts(&mut l, &agent),
-                Some(Tool::Gradle) => with_gradle_agent(&mut l, env, &agent)?,
-                Some(Tool::Sbt) => return Err(NOT_YET.into()),
-                None => l.args.insert(0, agent),
+            if build::tool(p) == Some(Tool::Sbt) {
+                return Err(NOT_YET.into());
             }
+            let (debugger, agent) = Jvm::listen(&p.root)?;
             Ok(DebugLaunch {
-                launch: l,
+                launch: app(c, p, env, Some(&agent))?,
                 debugger: Arc::new(debugger),
             })
         })())
+    }
+}
+
+/// The fields Application and Tests add, as IntelliJ IDEA has them.
+fn jvm_fields() -> Vec<RunField> {
+    vec![
+        RunField {
+            key: "jdk",
+            label: "JDK",
+            hint: "The one of Settings › Languages & Frameworks › JVM".into(),
+            kind: FieldKind::Choice(jdk::found()),
+        },
+        RunField {
+            key: "vm_options",
+            label: "VM options",
+            hint: "-Xmx512m -Dkey=value".into(),
+            kind: FieldKind::Text,
+        },
+    ]
+}
+
+/// The JDK a configuration names (its folder), else the one of Settings.
+fn jdk_of(c: &RunConfig, env: &Env) -> Result<Option<jdk::Jdk>, String> {
+    let own = c.option("jdk").trim();
+    if own.is_empty() {
+        return Ok(jdk::chosen(env));
+    }
+    jdk::Jdk::at(Path::new(own))
+        .map(Some)
+        .ok_or_else(|| format!("{own} is not a JDK: it has no bin/java and no release file."))
+}
+
+/// The build tool, run on the configuration's JDK.
+fn tool_launch(p: &Project, env: &Env, tool: Tool, args: &[&str], jdk: Option<&jdk::Jdk>) -> Result<Launch, String> {
+    let mut l = build::launch(p, env, tool, args)?;
+    if let Some(j) = jdk {
+        l.env.retain(|(k, _)| k != "JAVA_HOME");
+        l.env.push(("JAVA_HOME".into(), j.home.to_string_lossy().into_owned()));
+    }
+    Ok(l)
+}
+
+/// A program, run (or debugged, with the agent) as the build starts it.
+fn app(c: &RunConfig, p: &Project, env: &Env, agent: Option<&str>) -> Result<Launch, String> {
+    let args = words(&c.args);
+    let mut vm = words(c.option("vm_options"));
+    vm.extend(agent.map(str::to_string));
+    let jdk = jdk_of(c, env)?;
+    let joined = args.join(" ");
+    Ok(match build::tool(p) {
+        Some(Tool::Maven) => {
+            // In a JVM of its own, on the classpath Maven makes: VM options and the
+            // debugger's agent reach the program and not Maven.
+            let java = jdk
+                .as_ref()
+                .map_or_else(|| "java".into(), |j| j.java().to_string_lossy().into_owned());
+            let mut line: Vec<String> = vm.clone();
+            line.extend(["-classpath".into(), "%classpath".into(), c.target.clone()]);
+            line.extend(args);
+            let exec_args = line.iter().map(|a| exec_word(a)).collect::<Vec<_>>().join(" ");
+            let mut l = tool_launch(p, env, Tool::Maven, &[], jdk.as_ref())?;
+            l.args = vec![
+                "-q".into(),
+                "-B".into(),
+                "compile".into(),
+                "org.codehaus.mojo:exec-maven-plugin:3.6.3:exec".into(),
+                format!("-Dexec.executable={java}"),
+                format!("-Dexec.args={exec_args}"),
+            ];
+            l
+        }
+        Some(Tool::Gradle) => {
+            let mut l = tool_launch(p, env, Tool::Gradle, &["-q", "--console=plain", "run"], jdk.as_ref())?;
+            if !args.is_empty() {
+                l.args.push(format!("--args={joined}"));
+            }
+            if !vm.is_empty() {
+                gradle_jvm_args(&mut l, env, &vm, &[])?;
+            }
+            l
+        }
+        Some(Tool::Sbt) => {
+            // runMain runs in sbt's own JVM: the options are given to it.
+            let mut l = tool_launch(p, env, Tool::Sbt, &[], jdk.as_ref())?;
+            l.args.extend(vm.iter().map(|o| format!("-J{o}")));
+            l.args
+                .push(format!("runMain {} {joined}", c.target).trim_end().to_string());
+            l
+        }
+        None => {
+            if !c.target.ends_with(".java") {
+                return Err(
+                    "Without Maven, Gradle or sbt, only a Java file runs by itself. Add a build to run Kotlin or Scala."
+                        .into(),
+                );
+            }
+            let j = jdk.ok_or("No JDK was found: install one, or set JAVA_HOME.")?;
+            let mut l = Launch::new(j.java(), &[]);
+            l.args.extend(vm);
+            l.args.push(c.target.clone());
+            l.args.extend(args);
+            l
+        }
+    })
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    #[test]
+    fn exec_args_keep_words_whole() {
+        assert_eq!(exec_word("-Xmx512m"), "-Xmx512m");
+        assert_eq!(exec_word("a b"), "\"a b\"");
+        assert_eq!(exec_word(r#"say "hi""#), r#"'say "hi"'"#);
+        assert_eq!(exec_word(""), "\"\"");
+    }
+
+    #[test]
+    fn gradle_gets_each_option_as_its_own_string() {
+        let s = gradle_script(&["-Xmx1g".into(), "-Dname=it's".into()], &[]);
+        assert!(s.contains(r"jvmArgs(['-Xmx1g', '-Dname=it\'s'])"), "{s}");
+        assert!(!s.contains("Test"));
+        let t = gradle_script(&[], &["-ea".into()]);
+        assert!(t.contains("tasks.withType(Test)") && t.contains("['-ea']"), "{t}");
+    }
+}
+
+/// A word as the exec plugin splits `exec.args`: quoted when it holds a space or a quote.
+fn exec_word(w: &str) -> String {
+    if !w.is_empty() && !w.contains([' ', '\t', '"', '\'']) {
+        return w.to_string();
+    }
+    if w.contains('"') {
+        format!("'{w}'")
+    } else {
+        format!("\"{w}\"")
     }
 }
 
@@ -279,34 +368,49 @@ const NOT_YET: &str =
     "Debugging works with Maven and Gradle projects and Java files run by themselves; sbt comes later.";
 
 /// Gradle starts programs and tests in JVMs of their own: an init script gives those
-/// (and only those) the agent.
-fn with_gradle_agent(l: &mut Launch, env: &Env, agent: &str) -> Result<(), String> {
-    let dir = env.cache.join("jvm-debug");
+/// (and only those) the options: `run` to JavaExec tasks, `test` to Test tasks.
+fn gradle_jvm_args(l: &mut Launch, env: &Env, run: &[String], test: &[String]) -> Result<(), String> {
+    let dir = env.cache.join("jvm-run");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let port = agent.rsplit(':').next().unwrap_or("0");
-    let script = dir.join(format!("debug-{port}.gradle"));
-    let text = format!(
-        "allprojects {{\n    tasks.withType(JavaExec).configureEach {{ jvmArgs '{agent}' }}\n    tasks.withType(Test).configureEach {{ jvmArgs '{agent}'; maxParallelForks = 1; outputs.upToDateWhen {{ false }} }}\n}}\n"
-    );
-    std::fs::write(&script, text).map_err(|e| e.to_string())?;
+    let script = dir.join(format!("options-{}.gradle", fnv(&format!("{run:?}{test:?}"))));
+    std::fs::write(&script, gradle_script(run, test)).map_err(|e| e.to_string())?;
     l.args.insert(0, script.to_string_lossy().into_owned());
     l.args.insert(0, "--init-script".into());
     Ok(())
 }
 
-/// The agent in MAVEN_OPTS, after what the person set there.
-fn with_maven_opts(l: &mut Launch, agent: &str) {
-    let own = l
-        .env
-        .iter()
-        .rev()
-        .find(|(k, _)| k == "MAVEN_OPTS")
-        .map(|(_, v)| v.clone())
-        .or_else(|| std::env::var("MAVEN_OPTS").ok())
-        .unwrap_or_default();
-    l.env.retain(|(k, _)| k != "MAVEN_OPTS");
-    l.env
-        .push(("MAVEN_OPTS".into(), format!("{own} {agent}").trim().to_string()));
+fn gradle_script(run: &[String], test: &[String]) -> String {
+    let list = |v: &[String]| {
+        v.iter()
+            .map(|a| format!("'{}'", a.replace('\\', "\\\\").replace('\'', "\\'")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut out = String::from("allprojects {\n");
+    if !run.is_empty() {
+        out.push_str(&format!(
+            "    tasks.withType(JavaExec).configureEach {{ jvmArgs([{}]) }}\n",
+            list(run)
+        ));
+    }
+    if !test.is_empty() {
+        out.push_str(&format!(
+            "    tasks.withType(Test).configureEach {{ jvmArgs([{}]); maxParallelForks = 1; outputs.upToDateWhen {{ false }} }}\n",
+            list(test)
+        ));
+    }
+    out.push_str("}\n");
+    out
+}
+
+/// A short name for what a script holds, so that one is written per set of options.
+fn fnv(s: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
 }
 
 // ---- tests -------------------------------------------------------------------------------
@@ -350,17 +454,11 @@ impl RunType for Tests {
         };
         Some(config(&m.name, "jvm-tests", &testing::filter(p, tool, &[pick])?))
     }
+    fn fields(&self, _p: &Project) -> Vec<RunField> {
+        jvm_fields()
+    }
     fn launch(&self, c: &RunConfig, p: &Project, env: &Env) -> Result<Launch, String> {
-        let tool = build::tool(p).ok_or("Tests run through the project's build: Maven, Gradle or sbt.")?;
-        testing::clear_reports(&p.root, tool);
-        let mut l = build::launch(p, env, tool, &[])?;
-        l.args = testing::args(tool, &c.target);
-        l.args.extend(words(&c.args));
-        if !c.dir.is_empty() {
-            l.dir = p.root.join(&c.dir);
-        }
-        l.env.extend(c.env.iter().cloned());
-        Ok(l)
+        tests(c, p, env, None)
     }
     fn tests(&self, _c: &RunConfig, _p: &Project) -> bool {
         true
@@ -370,20 +468,12 @@ impl RunType for Tests {
     }
     fn debug(&self, c: &RunConfig, p: &Project, env: &Env) -> Option<Result<DebugLaunch, String>> {
         Some((|| {
-            let tool = build::tool(p);
-            if !matches!(tool, Some(Tool::Maven | Tool::Gradle)) {
+            if !matches!(build::tool(p), Some(Tool::Maven | Tool::Gradle)) {
                 return Err(NOT_YET.into());
             }
-            let mut l = self.launch(c, p, env)?;
             let (debugger, agent) = Jvm::listen(&p.root)?;
-            if tool == Some(Tool::Gradle) {
-                with_gradle_agent(&mut l, env, &agent)?;
-            } else {
-                // Surefire starts the tests' JVM with this instead of its own debug option.
-                l.args.push(format!("-Dmaven.surefire.debug={agent}"));
-            }
             Ok(DebugLaunch {
-                launch: l,
+                launch: tests(c, p, env, Some(&agent))?,
                 debugger: Arc::new(debugger),
             })
         })())
@@ -411,6 +501,41 @@ impl RunType for Tests {
             ..c.clone()
         })
     }
+}
+
+/// The tests, run (or debugged, with the agent) by the build in the JVMs it starts for them.
+fn tests(c: &RunConfig, p: &Project, env: &Env, agent: Option<&str>) -> Result<Launch, String> {
+    let tool = build::tool(p).ok_or("Tests run through the project's build: Maven, Gradle or sbt.")?;
+    testing::clear_reports(&p.root, tool);
+    let jdk = jdk_of(c, env)?;
+    let vm = words(c.option("vm_options"));
+    let mut l = tool_launch(p, env, tool, &[], jdk.as_ref())?;
+    l.args = testing::args(tool, &c.target);
+    match tool {
+        Tool::Maven => {
+            if !vm.is_empty() {
+                l.args.push(format!("-DargLine={}", vm.join(" ")));
+            }
+            // Surefire starts the tests' JVM with this beside the options.
+            if let Some(a) = agent {
+                l.args.push(format!("-Dmaven.surefire.debug={a}"));
+            }
+        }
+        Tool::Gradle => {
+            let mut all = vm;
+            all.extend(agent.map(str::to_string));
+            if !all.is_empty() {
+                gradle_jvm_args(&mut l, env, &[], &all)?;
+            }
+        }
+        Tool::Sbt => {
+            for (i, o) in vm.iter().enumerate() {
+                l.args.insert(i, format!("-J{o}"));
+            }
+        }
+    }
+    l.args.extend(words(&c.args));
+    Ok(l)
 }
 
 // ---- goals and tasks ---------------------------------------------------------------------
@@ -452,10 +577,7 @@ impl RunType for Goal {
         }
         l.args.extend(words(&c.target));
         l.args.extend(words(&c.args));
-        if !c.dir.is_empty() {
-            l.dir = p.root.join(&c.dir);
-        }
-        l.env.extend(c.env.iter().cloned());
+        // The configuration's folder and variables are the platform's to add.
         Ok(l)
     }
 }
