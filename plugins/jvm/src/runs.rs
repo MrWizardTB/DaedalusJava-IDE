@@ -233,7 +233,7 @@ fn jvm_fields() -> Vec<RunField> {
             key: "jdk",
             label: "JDK",
             hint: "The one of Settings › Languages & Frameworks › JVM".into(),
-            kind: FieldKind::Choice(jdk::found()),
+            kind: FieldKind::Choice(jdk_homes()),
         },
         RunField {
             key: "vm_options",
@@ -242,6 +242,18 @@ fn jvm_fields() -> Vec<RunField> {
             kind: FieldKind::Text,
         },
     ]
+}
+
+/// The JDKs found when the project opened; looked for now if none was yet.
+fn jdk_homes() -> Vec<String> {
+    let found = jdk::found();
+    if !found.is_empty() {
+        return found;
+    }
+    jdk::all(&Env::new("Java1.0"))
+        .into_iter()
+        .map(|j| j.home.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The JDK a configuration names (its folder), else the one of Settings.
@@ -271,7 +283,7 @@ fn app(c: &RunConfig, p: &Project, env: &Env, agent: Option<&str>) -> Result<Lau
     let mut vm = words(c.option("vm_options"));
     vm.extend(agent.map(str::to_string));
     let jdk = jdk_of(c, env)?;
-    let joined = args.join(" ");
+    let joined = line(&args);
     Ok(match build::tool(p) {
         Some(Tool::Maven) => {
             // In a JVM of its own, on the classpath Maven makes: VM options and the
@@ -282,7 +294,7 @@ fn app(c: &RunConfig, p: &Project, env: &Env, agent: Option<&str>) -> Result<Lau
             let mut line: Vec<String> = vm.clone();
             line.extend(["-classpath".into(), "%classpath".into(), c.target.clone()]);
             line.extend(args);
-            let exec_args = line.iter().map(|a| exec_word(a)).collect::<Vec<_>>().join(" ");
+            let exec_args = self::line(&line);
             let mut l = tool_launch(p, env, Tool::Maven, &[], jdk.as_ref())?;
             l.args = vec![
                 "-q".into(),
@@ -334,11 +346,13 @@ mod launch_tests {
     use super::*;
 
     #[test]
-    fn exec_args_keep_words_whole() {
-        assert_eq!(exec_word("-Xmx512m"), "-Xmx512m");
-        assert_eq!(exec_word("a b"), "\"a b\"");
-        assert_eq!(exec_word(r#"say "hi""#), r#"'say "hi"'"#);
-        assert_eq!(exec_word(""), "\"\"");
+    fn lines_keep_words_whole() {
+        let w = words(r#"-Dtag="a b" plain 'say "hi"'"#);
+        assert_eq!(words(&line(&w)), w);
+        assert_eq!(quoted("-Xmx512m"), "-Xmx512m");
+        assert_eq!(quoted("a b"), "\"a b\"");
+        assert_eq!(quoted(r#"say "hi""#), r#"'say "hi"'"#);
+        assert_eq!(quoted(""), "\"\"");
     }
 
     #[test]
@@ -351,8 +365,14 @@ mod launch_tests {
     }
 }
 
-/// A word as the exec plugin splits `exec.args`: quoted when it holds a space or a quote.
-fn exec_word(w: &str) -> String {
+/// Words as one line that Maven's exec and Surefire, Gradle's `--args` and sbt split back
+/// into the same words.
+fn line(words: &[String]) -> String {
+    words.iter().map(|w| quoted(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// A word quoted when it holds a space or a quote.
+fn quoted(w: &str) -> String {
     if !w.is_empty() && !w.contains([' ', '\t', '"', '\'']) {
         return w.to_string();
     }
@@ -379,7 +399,8 @@ fn gradle_jvm_args(l: &mut Launch, env: &Env, run: &[String], test: &[String]) -
     Ok(())
 }
 
-fn gradle_script(run: &[String], test: &[String]) -> String {
+/// The init script that gives Gradle's program and test JVMs these options.
+pub fn gradle_script(run: &[String], test: &[String]) -> String {
     let list = |v: &[String]| {
         v.iter()
             .map(|a| format!("'{}'", a.replace('\\', "\\\\").replace('\'', "\\'")))
@@ -514,7 +535,7 @@ fn tests(c: &RunConfig, p: &Project, env: &Env, agent: Option<&str>) -> Result<L
     match tool {
         Tool::Maven => {
             if !vm.is_empty() {
-                l.args.push(format!("-DargLine={}", vm.join(" ")));
+                l.args.push(format!("-DargLine={}", line(&vm)));
             }
             // Surefire starts the tests' JVM with this beside the options.
             if let Some(a) = agent {

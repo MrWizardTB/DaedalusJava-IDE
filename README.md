@@ -26,6 +26,8 @@ Free and open source, under the [MIT licence](LICENSE).
   their language servers, npm, pnpm, Yarn and Bun scripts, Node.js runs and debugging,
   Vitest and Jest, Prettier and ESLint, Emmet, a web page server, HTTP requests. Node.js and
   these servers come in the package.
+  A front end in a folder of the project (`frontend/`, `src/main/webapp/`…) has its
+  `package.json` scripts as run configurations of their own, run in that folder.
 - **New projects**: Java, Kotlin and Scala on Maven, each with a test.
 - XML (with LemMinX), properties, Groovy and Gradle files, YAML, TOML, JSON, Markdown and
   shell are coloured too; `pom.xml` and Gradle files have their icons.

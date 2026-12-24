@@ -3,10 +3,14 @@
 mod build;
 pub mod debug;
 mod fetch;
+mod frontend;
 mod jdk;
 pub mod jdwp;
 mod languages;
 mod runs;
+
+#[doc(hidden)]
+pub use runs::gradle_script;
 mod servers;
 mod setup;
 mod templates;
@@ -42,6 +46,7 @@ impl Plugin for Jvm {
         languages::register(&mut x.core);
         x.core.servers.extend(servers::all());
         x.core.run_types.extend(runs::all());
+        x.core.run_types.push(std::sync::Arc::new(frontend::Scripts));
         x.core.templates.extend(templates::all());
         setup::register(x);
         x.core.generated_dirs.extend([

@@ -340,13 +340,9 @@ fn it_debugs_a_gradle_test() {
     let line = line_of(&test, "assertEquals(\"");
     let script = std::env::temp_dir().join(format!("daedalus-gradle-debug-{}.gradle", std::process::id()));
     let run = start(&root, vec![at(&test, line, "")], |agent| {
-        std::fs::write(
-            &script,
-            format!(
-                "allprojects {{\n    tasks.withType(Test).configureEach {{ jvmArgs '{agent}'; maxParallelForks = 1; outputs.upToDateWhen {{ false }} }}\n}}\n"
-            ),
-        )
-        .unwrap();
+        // The script the Tests configuration writes, with a VM option beside the agent.
+        let text = daedalus_plugin_jvm::gradle_script(&[], &["-Dtag=a b".into(), agent.into()]);
+        std::fs::write(&script, text).unwrap();
         let mut c = Command::new("gradle");
         c.args([
             "--init-script",
