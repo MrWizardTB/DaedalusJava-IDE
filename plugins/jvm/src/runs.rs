@@ -262,7 +262,8 @@ impl RunType for App {
             match build::tool(p) {
                 // exec:java runs the program in Maven's own JVM.
                 Some(Tool::Maven) => with_maven_opts(&mut l, &agent),
-                Some(_) => return Err(NOT_YET.into()),
+                Some(Tool::Gradle) => with_gradle_agent(&mut l, env, &agent)?,
+                Some(Tool::Sbt) => return Err(NOT_YET.into()),
                 None => l.args.insert(0, agent),
             }
             Ok(DebugLaunch {
@@ -275,7 +276,23 @@ impl RunType for App {
 
 /// Said for what cannot be debugged yet.
 const NOT_YET: &str =
-    "Debugging works with Maven projects and Java files run by themselves; Gradle and sbt come later.";
+    "Debugging works with Maven and Gradle projects and Java files run by themselves; sbt comes later.";
+
+/// Gradle starts programs and tests in JVMs of their own: an init script gives those
+/// (and only those) the agent.
+fn with_gradle_agent(l: &mut Launch, env: &Env, agent: &str) -> Result<(), String> {
+    let dir = env.cache.join("jvm-debug");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let port = agent.rsplit(':').next().unwrap_or("0");
+    let script = dir.join(format!("debug-{port}.gradle"));
+    let text = format!(
+        "allprojects {{\n    tasks.withType(JavaExec).configureEach {{ jvmArgs '{agent}' }}\n    tasks.withType(Test).configureEach {{ jvmArgs '{agent}'; maxParallelForks = 1; outputs.upToDateWhen {{ false }} }}\n}}\n"
+    );
+    std::fs::write(&script, text).map_err(|e| e.to_string())?;
+    l.args.insert(0, script.to_string_lossy().into_owned());
+    l.args.insert(0, "--init-script".into());
+    Ok(())
+}
 
 /// The agent in MAVEN_OPTS, after what the person set there.
 fn with_maven_opts(l: &mut Launch, agent: &str) {
@@ -353,13 +370,18 @@ impl RunType for Tests {
     }
     fn debug(&self, c: &RunConfig, p: &Project, env: &Env) -> Option<Result<DebugLaunch, String>> {
         Some((|| {
-            if build::tool(p) != Some(Tool::Maven) {
+            let tool = build::tool(p);
+            if !matches!(tool, Some(Tool::Maven | Tool::Gradle)) {
                 return Err(NOT_YET.into());
             }
             let mut l = self.launch(c, p, env)?;
             let (debugger, agent) = Jvm::listen(&p.root)?;
-            // Surefire starts the tests' JVM with this instead of its own debug option.
-            l.args.push(format!("-Dmaven.surefire.debug={agent}"));
+            if tool == Some(Tool::Gradle) {
+                with_gradle_agent(&mut l, env, &agent)?;
+            } else {
+                // Surefire starts the tests' JVM with this instead of its own debug option.
+                l.args.push(format!("-Dmaven.surefire.debug={agent}"));
+            }
             Ok(DebugLaunch {
                 launch: l,
                 debugger: Arc::new(debugger),

@@ -325,3 +325,40 @@ fn it_debugs_the_templates_through_maven() {
     run.send(DebugCommand::Resume);
     run.ends(120);
 }
+
+/// With DAEDALUS_DEBUG_GRADLE naming a Gradle project whose `MainTest.java` calls
+/// `assertEquals(`, a test is debugged the way the IDE does it: an init script.
+#[test]
+fn it_debugs_a_gradle_test() {
+    let Some(root) = std::env::var_os("DAEDALUS_DEBUG_GRADLE") else {
+        eprintln!("DAEDALUS_DEBUG_GRADLE is not set; not tested");
+        return;
+    };
+    let root = PathBuf::from(root).canonicalize().unwrap();
+    let test = root.join("src/test/java/org/example/MainTest.java");
+    let line = line_of(&test, "assertEquals(\"");
+    let script = std::env::temp_dir().join(format!("daedalus-gradle-debug-{}.gradle", std::process::id()));
+    let run = start(&root, vec![at(&test, line, "")], |agent| {
+        std::fs::write(
+            &script,
+            format!(
+                "allprojects {{\n    tasks.withType(Test).configureEach {{ jvmArgs '{agent}'; maxParallelForks = 1; outputs.upToDateWhen {{ false }} }}\n}}\n"
+            ),
+        )
+        .unwrap();
+        let mut c = Command::new("gradle");
+        c.args([
+            "--init-script",
+            &script.to_string_lossy(),
+            "test",
+            "--console=plain",
+            "--tests",
+            "MainTest",
+        ]);
+        c
+    });
+    let (_, frames) = run.paused(300);
+    assert_eq!(frames[0].name, "MainTest.greetsByName");
+    run.send(DebugCommand::Resume);
+    run.ends(120);
+}

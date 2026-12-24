@@ -63,7 +63,7 @@ impl Jvm {
 /// With DAEDALUS_JDWP_TRACE set, what passes is written to stderr.
 fn trace(what: impl FnOnce() -> String) {
     if std::env::var_os("DAEDALUS_JDWP_TRACE").is_some() {
-        eprintln!("jdwp: {}", what());
+        eprintln!("jdwp {:?}: {}", std::thread::current().id(), what());
     }
 }
 
@@ -184,7 +184,8 @@ struct Method {
     id: u64,
     name: String,
     /// Bytecode index and line, in order of index.
-    lines: Vec<(u64, i32)>,
+    /// Asked for only when needed: a deep stack has many classes of many methods.
+    lines: Option<Vec<(u64, i32)>>,
     variables: Option<Vec<Variable>>,
 }
 
@@ -415,13 +416,27 @@ impl Session {
             return;
         }
         self.methods(class);
+        let ids: Vec<u64> = self
+            .classes
+            .get(&class)
+            .and_then(|c| c.methods.as_ref())
+            .map_or(Vec::new(), |m| m.iter().map(|m| m.id).collect());
+        for id in ids {
+            self.lines(class, id);
+        }
         let mut places = Vec::new();
         if let Some(methods) = self.classes.get(&class).and_then(|c| c.methods.as_ref()) {
             for (n, line) in &mine {
                 let mut here: Vec<(&Method, u64)> = methods
                     .iter()
                     .filter_map(|m| {
-                        let first = m.lines.iter().filter(|(_, l)| l == line).map(|(i, _)| *i).min()?;
+                        let first = m
+                            .lines
+                            .iter()
+                            .flatten()
+                            .filter(|(_, l)| l == line)
+                            .map(|(i, _)| *i)
+                            .min()?;
                         Some((m, first))
                     })
                     .collect();
@@ -641,23 +656,10 @@ impl Session {
                 found.push((id, name));
             }
             for (id, name) in found {
-                let mut lines = Vec::new();
-                if let Ok(d) = self.call(cmd::LINE_TABLE, self.out().reference(class).method(id)) {
-                    let mut i = In::new(&d, self.sizes);
-                    let _start = i.u64();
-                    let _end = i.u64();
-                    let n = i.count();
-                    for _ in 0..n {
-                        let index = i.u64();
-                        let line = i.i32();
-                        lines.push((index, line));
-                    }
-                    lines.sort_unstable();
-                }
                 methods.push(Method {
                     id,
                     name,
-                    lines,
+                    lines: None,
                     variables: None,
                 });
             }
@@ -667,22 +669,68 @@ impl Session {
         }
     }
 
+    /// A method's lines, by bytecode index.
+    fn lines(&mut self, class: u64, method: u64) -> Vec<(u64, i32)> {
+        self.methods(class);
+        let find = |s: &mut Self| {
+            s.classes
+                .get_mut(&class)
+                .and_then(|c| c.methods.as_mut())
+                .and_then(|m| m.iter_mut().find(|m| m.id == method))
+                .map(|m| m.lines.clone())
+        };
+        match find(self) {
+            None => return Vec::new(),
+            Some(Some(known)) => return known,
+            Some(None) => {}
+        }
+        let mut lines = Vec::new();
+        if let Ok(d) = self.call(cmd::LINE_TABLE, self.out().reference(class).method(method)) {
+            let mut i = In::new(&d, self.sizes);
+            let _start = i.u64();
+            let _end = i.u64();
+            let n = i.count();
+            for _ in 0..n {
+                let index = i.u64();
+                let line = i.i32();
+                lines.push((index, line));
+            }
+            lines.sort_unstable();
+        }
+        if let Some(m) = self
+            .classes
+            .get_mut(&class)
+            .and_then(|c| c.methods.as_mut())
+            .and_then(|m| m.iter_mut().find(|m| m.id == method))
+        {
+            m.lines = Some(lines.clone());
+        }
+        lines
+    }
+
     /// A frame's name (`Cart.total`), file and line (from 0).
     fn describe(&mut self, at: &Location) -> (String, Option<PathBuf>, usize) {
-        self.methods(at.class);
+        let lines = self.lines(at.class, at.method);
         let source = self.source(at.class);
         let Some(c) = self.classes.get(&at.class) else {
             return ("?".into(), None, 0);
         };
         // A class the JVM made (`LambdaForm$MH/0x00007c59…`) is named by what it is.
-        let made = c.signature.split("/0x").next().unwrap_or(&c.signature);
+        let cut = ["/0x", ".0x"]
+            .iter()
+            .filter_map(|p| c.signature.find(p))
+            .min()
+            .unwrap_or(c.signature.len());
+        let made = &c.signature[..cut];
         let class = jdwp::class_name(made.trim_end_matches(';'));
         let simple = class.rsplit('.').next().unwrap_or(&class).to_string();
         let package = package_dir(&c.signature).to_string();
         let method = c.methods.iter().flatten().find(|m| m.id == at.method);
         let name = method.map_or("?", |m| m.name.as_str());
-        let line = method
-            .and_then(|m| m.lines.iter().rev().find(|(i, _)| *i <= at.index))
+        let line = lines
+            .iter()
+            .rev()
+            .find(|(i, _)| *i <= at.index)
             .map_or(0, |(_, l)| (*l).max(1) as usize - 1);
         let file = source.and_then(|s| self.file_of(&package, &s));
         (format!("{simple}.{name}"), file, line)
@@ -757,7 +805,8 @@ impl Session {
             .map(|vars| {
                 vars.iter()
                     .filter(|v| v.start <= at.index && at.index < v.start + v.length)
-                    .filter(|v| !v.name.starts_with('$') && !v.name.starts_with("this$"))
+                    // `this` is shown already, from the frame itself.
+                    .filter(|v| v.name != "this" && !v.name.starts_with('$') && !v.name.starts_with("this$"))
                     .map(|v| (v.name.clone(), v.slot, v.signature.clone()))
                     .collect()
             })
