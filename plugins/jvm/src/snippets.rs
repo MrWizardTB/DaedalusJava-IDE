@@ -111,8 +111,8 @@ const SCALA: &[(&str, &str, &str)] = &[
     ("iter", "for each item", "for $ITEM:item$ <- $LIST:items$ do\n\t$END$"),
     (
         "match",
-        "match",
-        "$VALUE:value$ match\n\tcase $CASE$ => $END$\n\tcase _ =>",
+        "match, after the value",
+        "match\n\tcase $CASE$ => $END$\n\tcase _ =>",
     ),
     ("cc", "case class", "case class $NAME:Name$($FIELDS$)$END$"),
     ("test", "JUnit test", "@Test def $NAME:works$(): Unit =\n\t$END$"),
