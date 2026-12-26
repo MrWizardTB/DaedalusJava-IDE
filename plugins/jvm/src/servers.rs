@@ -146,6 +146,15 @@ pub fn all() -> Vec<ServerSpec> {
             languages: &["scala"],
             launch: metals,
             options: |_, _| json!({"isHttpEnabled": false, "statusBarProvider": "off"}),
+            settings: |section| {
+                if section == "metals" {
+                    metals_settings()
+                } else {
+                    Value::Null
+                }
+            },
+            // Metals reads its settings when it is told them, too.
+            push: &["metals"],
             missing: "Metals is downloaded once: Settings › Languages & Frameworks › JVM.",
             wanted: |p| build::holds(p, &["scala", "sc", "sbt"]),
             answer: metals_asks,
@@ -282,6 +291,21 @@ fn jdtls_options(env: &Env, _root: &Path) -> Value {
             "advancedOrganizeImportsSupport": false,
             "generateToStringPromptSupport": false,
             "resolveAdditionalTextEditsSupport": true,
+        },
+    })
+}
+
+/// What Metals shows between the words (Settings › Editor › Inlay Hints says which
+/// of them the editor shows): the types it worked out, and those of generic calls.
+fn metals_settings() -> Value {
+    let on = json!({"enable": true});
+    json!({
+        "inlayHints": {
+            "inferredTypes": on,
+            "typeParameters": on,
+            "implicitArguments": {"enable": false},
+            "implicitConversions": {"enable": false},
+            "hintsInPatternMatch": {"enable": false},
         },
     })
 }

@@ -1,11 +1,11 @@
-# Daedalus Java 1.0.1
+# Daedalus Java 1.0.2
 
-An IDE for Java, Kotlin and Scala, and for the web side of an application, on the [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform).
+An IDE for Java, Kotlin and Scala, and for the web side of an application, on the [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform) 1.0.6.
 Free and open source, under the [MIT licence](LICENSE).
 
 - **Code help** from each language's own server: Eclipse JDT LS for Java, JetBrains' Kotlin
   language server, and Metals for Scala. Completion, errors as you type, quick fixes, go to
-  declaration, usages, inlay hints. None comes in the package: the IDE offers each the first
+  declaration, usages, inlay hints (parameter names in Java; the types Scala worked out). None comes in the package: the IDE offers each the first
   time a project needs it, downloads it once for every Daedalus IDE, and checks it against
   its SHA-256 (see [packaging/servers.txt](packaging/servers.txt) for what and under which licence).
 - **Builds**: Maven, Gradle and sbt, with their wrappers when the project has them, on the
@@ -21,14 +21,21 @@ Free and open source, under the [MIT licence](LICENSE).
 - **Debugger** of its own (JDWP, nothing to download): breakpoints with conditions,
   stepping, the stack, variables, fields and array items, simple expressions. For Maven and
   Gradle programs and tests and Java files run by themselves; sbt comes later.
-- **The web**, as in [Daedalus Web](https://github.com/MrWizardTB/DaedalusWeb), whose plugin it
+- **The web**, as in [Daedalus Web](https://github.com/MrWizardTB/DaedalusWeb-IDE), whose plugin it
   carries: HTML, CSS, Sass, JavaScript, TypeScript, JSX, Vue, Svelte, Angular and Astro with
   their language servers, npm, pnpm, Yarn and Bun scripts, Node.js runs and debugging,
   Vitest and Jest, Prettier and ESLint, Emmet, a web page server, HTTP requests. Node.js and
   these servers come in the package.
   A front end in a folder of the project (`frontend/`, `src/main/webapp/`…) has its
   `package.json` scripts as run configurations of their own, run in that folder.
-- **New projects**: Java, Kotlin and Scala on Maven, each with a test.
+- **New projects**: Java, Kotlin and Scala on Maven; Java and Kotlin on Gradle; a Spring Boot
+  web application (a JSON endpoint and a page that calls it); each with a test that runs.
+  New Project also has the web's frameworks and starters.
+- **Live templates** as IntelliJ IDEA's: `psvm`, `sout`, `soutv`, `fori`, `iter`, `ifn`,
+  `tryc`, `test` and more for Java, and their kin for Kotlin, Scala and Groovy; Tab makes
+  them into code. Settings › Editor › Live Templates lists them, turns them off and takes
+  your own. Settings › Editor also has Code Editing, Code Style, File Encodings, File Types
+  and Inlay Hints.
 - XML (with LemMinX), properties, Groovy and Gradle files, YAML, TOML, JSON, Markdown and
   shell are coloured too; `pom.xml` and Gradle files have their icons.
 - **Git**, local history, terminal, search everywhere (Shift Shift), Database, Daedalus AI,
@@ -52,13 +59,22 @@ you choose to download (the Kotlin server is started with `--data-sharing=none`)
     scripts/cargo-safe build --release && packaging/linux
 
 The [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform) has to be cloned
-beside it, as `../DaedalusPlatform`, and Daedalus Web as `../DaedalusWeb` (its Web and Database
-plugins, and what `scripts/bundle` brings, by the same pins). Build from inside this folder: `.cargo/config.toml` puts the build in `../.build`,
-which the editions share.
+beside it, as `../DaedalusPlatform`, and [Daedalus Web](https://github.com/MrWizardTB/DaedalusWeb-IDE)
+as `../DaedalusWeb` (its Web and Database plugins, and what `scripts/bundle` brings, by the
+same pins). For this release:
+
+    git clone -b v1.0.2 https://github.com/MrWizardTB/DaedalusJava-IDE.git DaedalusJava
+    git clone -b v1.0.6 https://github.com/MrWizardTB/DaedalusPlatform.git DaedalusPlatform
+    git clone -b v1.0.6 https://github.com/MrWizardTB/DaedalusWeb-IDE.git DaedalusWeb
+    cd DaedalusJava
+
+Build from inside this folder: `.cargo/config.toml` puts the build in `../.build`, which the
+editions share.
 
 Tests: `scripts/cargo-safe test -p daedalus-plugin-jvm`. The debugger's test runs a real JVM;
-with `DAEDALUS_DEBUG_PROJECTS` naming a folder of the three templates, built once, it also
-debugs them through Maven.
+with `DAEDALUS_DEBUG_PROJECTS` naming a folder of the Maven templates, built once, it also
+debugs them through Maven, and with `DAEDALUS_DEBUG_GRADLE` naming the Java with Gradle one, a
+Gradle test.
 
 | Folder | |
 |---|---|
@@ -66,3 +82,6 @@ debugs them through Maven.
 | `plugins/jvm` | Languages, JDKs, the servers and their downloads, builds, runs, tests, the debugger, new projects |
 | `packaging` | The Linux packages, the licences, the downloaded servers' notice |
 | `brand` | Logo and tiles (from the Daedalus Studio brand) |
+
+The Spring Boot logo in New Project is from [Simple Icons](https://simpleicons.org) (CC0);
+Spring Boot is a trademark of its owner.

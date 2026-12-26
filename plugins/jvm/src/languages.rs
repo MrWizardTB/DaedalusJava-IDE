@@ -606,6 +606,8 @@ pub fn register(r: &mut Registry) {
         icon!("annotation"),
         icon!("object"),
         icon!("test"),
+        // New Project's Spring Boot (Simple Icons, CC0).
+        icon!("spring"),
     ] {
         icons::add(i.key, i.light, i.dark);
     }

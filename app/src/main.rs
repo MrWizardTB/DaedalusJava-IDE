@@ -28,7 +28,7 @@ fn main() {
         name: "Daedalus Java",
         folder: "Java1.0",
         version: env!("CARGO_PKG_VERSION"),
-        releases: "",
+        releases: "MrWizardTB/DaedalusJava-IDE",
         about: "For Java, Kotlin and Scala: Maven, Gradle and sbt, runs, tests and the debugger; and for the web: HTML, CSS, JavaScript, TypeScript and npm.",
         // The working IDE keeps the blue of focus and selection, as every Daedalus IDE;
         // the brand's orange is in the tile, the splash, Welcome and About.

@@ -13,6 +13,7 @@ mod runs;
 pub use runs::gradle_script;
 mod servers;
 mod setup;
+mod snippets;
 mod templates;
 mod testing;
 
@@ -48,6 +49,7 @@ impl Plugin for Jvm {
         x.core.run_types.extend(runs::all());
         x.core.run_types.push(std::sync::Arc::new(frontend::Scripts));
         x.core.templates.extend(templates::all());
+        x.core.live_templates.extend(snippets::templates());
         setup::register(x);
         x.core.generated_dirs.extend([
             "target",
