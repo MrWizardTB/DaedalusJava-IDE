@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Daedalus Web's bundle script (v1.0.6, 6712734), copied into core/web with what it
+# reads, so this edition brings the same things without Daedalus Web beside it.
+# Gathers what the IDE brings along in ../.build/lib, from the exact versions
+# in packaging/servers: Node.js and npm, language servers, Prettier, database drivers.
+# A build from source uses it with: DAEDALUS_BUNDLED=../.build/lib
+set -euo pipefail
+cd "$(dirname "$0")/.."
+from=$PWD/packaging/servers build=$(cd ../../../.build && pwd)
+node=${NODE:-$(readlink -f "$(command -v node || echo "$HOME/.n/bin/node")")}
+mkdir -p "$build/servers" "$build/lib/node"
+if ! cmp -s "$from/package-lock.json" "$build/servers/package-lock.json" || [ ! -d "$build/servers/node_modules" ]; then
+  cp "$from"/package*.json "$build/servers/"
+  # No script of a package runs, here or on the user's computer.
+  (cd "$build/servers" && PATH="$(dirname "$node"):$PATH" npm ci --ignore-scripts --no-audit --no-fund)
+fi
+ln -sfn "$build/servers/node_modules" "$build/lib/node_modules"
+# Copied, not linked: Node looks for packages beside the real file.
+rm -rf "$build/lib/tools"
+cp -r tools "$build/lib/tools"
+ln -sf "$node" "$build/lib/node/node"
+# npm and npx, on that Node.js: a computer without Node.js can make and run projects.
+cp packaging/node/npm packaging/node/npx "$build/lib/node/"
+# LemMinX for XML files: one program, fetched once and checked against its sum.
+. packaging/xml/lemminx
+if ! echo "$sha256  $build/lib/xml/lemminx" | sha256sum -c --quiet 2>/dev/null; then
+  mkdir -p "$build/lib/xml" "$build/lemminx"
+  curl -fsSL --max-time 300 -o "$build/lemminx/lemminx.zip" "$url"
+  unzip -o -q "$build/lemminx/lemminx.zip" -d "$build/lemminx"
+  echo "$sha256  $build/lemminx/lemminx-linux-x86_64" | sha256sum -c --quiet
+  install -m 755 "$build/lemminx/lemminx-linux-x86_64" "$build/lib/xml/lemminx"
+fi
+# llama.cpp's server for Daedalus AI: the archive is checked against its sum, and only
+# the server and the libraries it loads are kept (it finds them beside itself).
+. packaging/llama/llama
+if [ "$(cat "$build/lib/llama/VERSION" 2>/dev/null)" != "$version" ]; then
+  mkdir -p "$build/llama"
+  curl -fsSL --max-time 600 -o "$build/llama/llama.tar.gz" "$url"
+  echo "$sha256  $build/llama/llama.tar.gz" | sha256sum -c --quiet
+  rm -rf "$build/llama/x" "$build/lib/llama"; mkdir -p "$build/llama/x" "$build/lib/llama"
+  tar -C "$build/llama/x" -xzf "$build/llama/llama.tar.gz"
+  src=$(find "$build/llama/x" -maxdepth 2 -name llama-server -printf '%h\n' | head -1)
+  cp -P "$src"/llama-server "$src"/libllama-server-impl.so "$src"/libllama-common.so* "$src"/libmtmd.so* \
+    "$src"/libllama.so* "$src"/libggml.so* "$src"/libggml-base.so* "$src"/libggml-cpu-*.so "$src"/LICENSE "$build/lib/llama/"
+  echo "$version" >"$build/lib/llama/VERSION"
+fi
+echo '# For builds from source.' >"$build/lib/bundled.toml"

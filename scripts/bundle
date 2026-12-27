@@ -7,4 +7,4 @@
 # checked, the first time a project needs it (packaging/servers.txt).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec ../DaedalusWeb/scripts/bundle
+exec core/web/scripts/bundle

@@ -58,14 +58,11 @@ you choose to download (the Kotlin server is started with `--data-sharing=none`)
     DAEDALUS_BUNDLED=$PWD/../.build/lib scripts/cargo-safe run -- FOLDER
     scripts/cargo-safe build --release && packaging/linux
 
-The [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform) has to be cloned
-beside it, as `../DaedalusPlatform`, and [Daedalus Web](https://github.com/MrWizardTB/DaedalusWeb-IDE)
-as `../DaedalusWeb` (its Web and Database plugins, and what `scripts/bundle` brings, by the
-same pins). For this release:
+This repository holds all the IDE's source code: `core/` contains the Daedalus core, Daedalus
+Web's Web and Database plugins, and Daedalus Web's bundle script with the same pins, so one clone
+builds the whole IDE.
 
-    git clone -b v1.0.2 https://github.com/MrWizardTB/DaedalusJava-IDE.git DaedalusJava
-    git clone -b v1.0.6 https://github.com/MrWizardTB/DaedalusPlatform.git DaedalusPlatform
-    git clone -b v1.0.6 https://github.com/MrWizardTB/DaedalusWeb-IDE.git DaedalusWeb
+    git clone https://github.com/MrWizardTB/DaedalusJava-IDE.git DaedalusJava
     cd DaedalusJava
 
 Build from inside this folder: `.cargo/config.toml` puts the build in `../.build`, which the
@@ -81,6 +78,10 @@ Gradle test.
 | `app` | `main.rs`: the name, the logo and the list of plugins |
 | `plugins/jvm` | Languages, JDKs, the servers and their downloads, builds, runs, tests, the debugger, new projects |
 | `packaging` | The Linux packages, the licences, the downloaded servers' notice |
+| `core/crates` | The Daedalus core: text, platform, UI and AI. Copied from [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform), branch `fast-v1`, commit 3d327ca |
+| `core/plugins` | The Web and Database plugins. Copied from [Daedalus Web](https://github.com/MrWizardTB/DaedalusWeb-IDE), tag v1.0.6 |
+| `core/assets` | The core's icons, fonts, themes and brand |
+| `core/web` | Daedalus Web's bundle script with the pins and tools it reads (v1.0.6) |
 | `brand` | Logo and tiles (from the Daedalus Studio brand) |
 
 The Spring Boot logo in New Project is from [Simple Icons](https://simpleicons.org) (CC0);
