@@ -1,4 +1,4 @@
-# Daedalus Java 1.0.2
+# Daedalus Java 1.0.3
 
 An IDE for Java, Kotlin and Scala, and for the web side of an application, on the [Daedalus Platform](https://github.com/MrWizardTB/DaedalusPlatform) 1.0.6.
 Free and open source, under the [MIT licence](LICENSE).
